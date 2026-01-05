@@ -223,14 +223,13 @@ static char *janus_pp_extensions_string(const char **allowed, char *supported, s
 }
 
 /* Main Code */
-int main(int argc, char *argv[])
-{
+int main(int argc, char *argv[]) {
 	struct gengetopt_args_info args_info;
 	/* Let's call our cmdline parser */
 	if(cmdline_parser(argc, argv, &args_info) != 0)
 		exit(1);
 
-	janus_log_init(FALSE, TRUE, NULL);
+	janus_log_init(FALSE, TRUE, NULL, NULL);
 	atexit(janus_log_destroy);
 
 	/* Check if we only need to print the supported extensions for all codecs */
@@ -833,7 +832,7 @@ int main(int argc, char *argv[])
 	uint32_t pkt_ts = 0, highest_rtp_ts = 0;
 	uint16_t highest_seq = 0;
 	/* Start from 1 to take into account late packets */
-	int times_resetted = 1;
+	int times_reset = 1;
 	uint64_t max32 = UINT32_MAX;
 	int ignored = 0;
 	offset = 0;
@@ -1022,7 +1021,7 @@ int main(int argc, char *argv[])
 			started = TRUE;
 			highest_rtp_ts = rtp_ts;
 			highest_seq = p->seq;
-			p->ts = (times_resetted*max32)+rtp_ts;
+			p->ts = (times_reset*max32)+rtp_ts;
 		} else {
 			if(!video && !data) {
 				/* Check if we need to handle the SIP silence suppression mode,
@@ -1062,7 +1061,7 @@ int main(int argc, char *argv[])
 				if(rtp_ts < highest_rtp_ts) {
 					/* Received TS is lower than highest --> reset */
 					JANUS_LOG(LOG_WARN, "Timestamp reset: %"SCNu32"\n", rtp_ts);
-					times_resetted++;
+					times_reset++;
 				}
 				highest_rtp_ts = rtp_ts;
 				highest_seq = p->seq;
@@ -1079,9 +1078,9 @@ int main(int argc, char *argv[])
 
 			/* Take into account the number of resets when setting the internal, 64-bit, timestamp */
 			if(!pre_reset_pkt)
-				p->ts = (times_resetted*max32)+rtp_ts;
+				p->ts = (times_reset*max32)+rtp_ts;
 			else
-				p->ts = ((times_resetted-1)*max32)+rtp_ts;
+				p->ts = ((times_reset-1)*max32)+rtp_ts;
 		}
 		if(rtp->padding) {
 			/* There's padding data, let's check the last byte to see how much data we should skip */
@@ -1149,7 +1148,7 @@ int main(int argc, char *argv[])
 						p->prev = tmp;
 						break;
 					} else if(tmp->seq > p->seq && (abs(tmp->seq - p->seq) > 10000)) {
-						/* The new sequence number (resetted) is greater than the last one we have, append */
+						/* The new sequence number (reset) is greater than the last one we have, append */
 						added = 1;
 						if(tmp->next != NULL) {
 							/* We're inserting */
@@ -1169,7 +1168,7 @@ int main(int argc, char *argv[])
 						break;
 					}
 				}
-				/* If either the timestamp ot the sequence number we just got is smaller, keep going back */
+				/* If either the timestamp or the sequence number we just got is smaller, keep going back */
 				tmp = tmp->prev;
 			}
 			if(p->drop) {
@@ -1225,6 +1224,12 @@ int main(int argc, char *argv[])
 		tmp = tmp->next;
 	}
 	JANUS_LOG(LOG_INFO, "Counted %"SCNu32" frame packets\n", count);
+	if(!data && !video) {
+		double diff = ts - pts;
+		if(diff < -0.5 || diff > 0.5 ) {
+			JANUS_LOG(LOG_WARN, "Detected audio clock mismatch, consider using skew compensation or restamping (rtp_time=%.2fs, real_time=%.2fs, diff=%.2fs)\n", ts, pts, diff);
+		}
+	}
 	if(rotated != -1) {
 		if(rotated == 0 && last_rotation != 0) {
 			JANUS_LOG(LOG_INFO, "The video is rotated\n");
@@ -1310,7 +1315,11 @@ int main(int argc, char *argv[])
 	}
 
 	/* Run restamping */
-	if(!video && !data && restamp_multiplier > 0) {
+	gboolean restamping = FALSE;
+	if(restamp_multiplier > 0) {
+		restamping = TRUE;
+	}
+	if(!video && !data && restamping > 0) {
 		tmp = list;
 		uint64_t restamping_offset = 0;
 		double restamp_threshold = (double) restamp_min_th/1000;
@@ -1342,6 +1351,7 @@ int main(int argc, char *argv[])
 
 					/* Update current packet ts with new ts */
 					tmp->ts = new_ts;
+					tmp->restamped = 1;
 
 					JANUS_LOG(LOG_WARN, "Timestamp gap detected. Restamping packets from here. Seq: %d\n", tmp->seq);
 					JANUS_LOG(LOG_INFO, "latency=%.2f mavg=%.2f original_ts=%.ld new_ts=%.ld offset=%.ld\n", current_latency, moving_avg_latency, original_ts, tmp->ts, restamping_offset);
@@ -1446,7 +1456,7 @@ int main(int argc, char *argv[])
 	/* Loop */
 	if(!video && !data) {
 		if(opus) {
-			if(janus_pp_opus_process(file, list, &working) < 0) {
+			if(janus_pp_opus_process(file, list, restamping, &working) < 0) {
 				JANUS_LOG(LOG_ERR, "Error processing Opus RTP frames...\n");
 			}
 		} else if(g711) {
@@ -1650,8 +1660,8 @@ static gint janus_pp_skew_compensate_audio(janus_pp_frame_packet *pkt, janus_pp_
 		exit_status = -1;
 	} else {
 		context->target_ts = 0;
-		/* Do not execute analysis for out of order packets or multi-packets frame */
-		if (context->last_seq == context->prev_seq + 1 && context->last_ts != context->prev_ts) {
+		/* Do not execute analysis for out of order packets or multi-packets frame or if pts < start_time */
+		if (context->last_seq == context->prev_seq + 1 && context->last_ts != context->prev_ts && pts >= context->start_time) {
 			/* Evaluate the local RTP timestamp according to the local clock */
 			guint64 expected_ts = ((pts - context->start_time) * akhz) + context->start_ts;
 			/* Evaluate current delay */
