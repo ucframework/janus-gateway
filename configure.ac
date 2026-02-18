@@ -1,4 +1,4 @@
-AC_INIT([Janus WebRTC Server],[0.15.3],[https://github.com/meetecho/janus-gateway],[janus-gateway],[https://janus.conf.meetecho.com])
+AC_INIT([Janus WebRTC Server],[0.16.0],[https://github.com/meetecho/janus-gateway],[janus-gateway],[https://janus.conf.meetecho.com])
 AC_LANG(C)
 AC_CONFIG_AUX_DIR([.])
 AC_CONFIG_MACRO_DIR([m4])
@@ -68,9 +68,9 @@ cc*)
 		-Wunused-but-set-variable"
 esac
 
-JANUS_VERSION=153
+JANUS_VERSION=160
 AC_SUBST(JANUS_VERSION)
-JANUS_VERSION_STRING="0.15.3"
+JANUS_VERSION_STRING="0.16.0"
 AC_SUBST(JANUS_VERSION_STRING)
 
 case "$host_os" in
@@ -96,6 +96,9 @@ esac
 glib_version=2.34
 ssl_version=1.0.1
 jansson_version=2.5
+
+JANUS_PACKAGES_PUBLIC="glib-2.0 >= $glib_version, jansson >= $jansson_version"
+AC_SUBST(JANUS_PACKAGES_PUBLIC)
 
 ##
 # Janus
@@ -1020,6 +1023,7 @@ AC_CONFIG_FILES([
   Makefile
   html/Makefile
   docs/Makefile
+  janus-gateway.pc
 ])
 
 JANUS_MANUAL_LIBS+=" -pthread"

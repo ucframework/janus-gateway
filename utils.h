@@ -19,6 +19,7 @@
 #define JANUS_JSON_STRING			JSON_STRING
 #define JANUS_JSON_INTEGER			JSON_INTEGER
 #define JANUS_JSON_OBJECT			JSON_OBJECT
+#define JANUS_JSON_ARRAY			JSON_ARRAY
 /* Use JANUS_JSON_BOOL instead of the non-existing JSON_BOOLEAN */
 #define JANUS_JSON_BOOL				JSON_TRUE
 #define JANUS_JSON_PARAM_REQUIRED	1
@@ -234,8 +235,7 @@ void janus_protected_folders_clear(void);
 /*! \brief Creates a string describing the JSON type and constraint
  * @param jtype The JSON type, e.g., JSON_STRING
  * @param flags Indicates constraints for the described type
- * @param[out] type_name The type description, e.g., "a positive integer"; required size is 19 characters
- * @returns 0 if successful, a negative integer otherwise */
+ * @param[out] type_name The type description, e.g., "a positive integer"; required size is 19 characters */
 void janus_get_json_type_name(int jtype, unsigned int flags, char *type_name);
 
 /*! \brief Checks whether the JSON value matches the type and constraint
